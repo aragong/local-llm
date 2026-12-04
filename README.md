@@ -15,6 +15,8 @@ Contenedor con [llama.cpp](https://github.com/ggml-org/llama.cpp) (binario CUDA 
 
 Usuario del contenedor: `oceanos`. Los modelos viven en el volumen Docker `llm-models` (los de imagen en `/models/sd/`) y sobreviven a parar/borrar el contenedor.
 
+Como en un devcontainer, la carpeta del repo se monta en `/workspaces/local-llm` (VS Code y `local-llm.sh` usan la misma ruta) y `pi`/`shell` entran ahí: lo que se cree en esa carpeta queda en tu equipo. Las sesiones de pi (`~/.pi/agent/sessions`) van al volumen `llm-pi` y sobreviven a recrear el contenedor; el resto de la configuración de pi sale de `.devcontainer/` en cada imagen. Un contenedor creado antes de este cambio no tiene el montaje: `--start`, `pi` y `shell` avisan y ofrecen recrearlo.
+
 ## Requisitos
 
 - GPU NVIDIA (probado: RTX 5070 Ti 16 GB) con driver reciente.

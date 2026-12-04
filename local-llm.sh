@@ -9,6 +9,8 @@ REPO="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 NAME=local-llm-dev
 IMAGE=local-llm-dev
 VOLUME=llm-models
+PI_VOLUME=llm-pi                      # sesiones de pi (~/.pi/agent/sessions)
+WORKDIR=/workspaces/local-llm         # repo montado aquí, igual que VS Code
 PORT=${LOCAL_LLM_PORT:-9931}
 SD_PORT=${LOCAL_SD_PORT:-7860}
 
@@ -16,6 +18,17 @@ exists()  { docker container inspect "$NAME" &>/dev/null; }
 running() { [[ "$(docker container inspect -f '{{.State.Running}}' "$NAME" 2>/dev/null)" == true ]]; }
 origin()  { [[ -n "$(docker container inspect -f '{{index .Config.Labels "devcontainer.local_folder"}}' "$NAME" 2>/dev/null)" ]] && echo "VS Code" || echo "terminal"; }
 ask()     { read -r -p "$1 (y/n): " a; [[ "$a" =~ ^[Yy]$ ]]; }
+mounted() { docker container inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' "$NAME" 2>/dev/null | grep -qx "$WORKDIR"; }
+# Docker no añade montajes a un contenedor existente: si es antiguo (sin repo montado), ofrecer recrearlo.
+check_mount() {
+    exists && ! mounted || return 0
+    echo "⚠️  '$NAME' se creó sin montar el repo en $WORKDIR."
+    if ask "¿Recrearlo ahora? (modelos conservados; se pierden las sesiones de pi de este contenedor)"; then
+        docker rm -f "$NAME" >/dev/null
+    fi
+}
+# exec en el repo montado (si el contenedor es antiguo, en el home).
+enter() { running || start; docker exec -it $(mounted && echo -w "$WORKDIR") "$NAME" "$@"; }
 
 show_help() {
     cat <<EOF
@@ -36,6 +49,7 @@ EOF
 
 start() {
     command -v docker >/dev/null || { echo "❌ Docker no está en PATH"; exit 1; }
+    check_mount
     if running; then
         echo "✅ '$NAME' ya está corriendo (arrancado desde $(origin))"
         return
@@ -51,7 +65,8 @@ start() {
         echo "🚀 Creando contenedor '$NAME' (localhost:$PORT → 9931, localhost:$SD_PORT → 7860)..."
         # llama-server escucha siempre en 9931 dentro del contenedor; solo cambia el puerto del host.
         docker run -d --init --name "$NAME" --gpus all \
-            -v "$VOLUME":/models -p "127.0.0.1:$PORT:9931" -p "127.0.0.1:$SD_PORT:7860" \
+            -v "$VOLUME":/models -v "$PI_VOLUME":/home/oceanos/.pi/agent/sessions \
+            -v "$REPO":"$WORKDIR" -w "$WORKDIR" -p "127.0.0.1:$PORT:9931" -p "127.0.0.1:$SD_PORT:7860" \
             -e HF_TOKEN="${HF_TOKEN:-}" "$IMAGE" >/dev/null || {
             docker rm "$NAME" &>/dev/null || true
             echo "❌ No se pudo arrancar. ¿Puerto $PORT o $SD_PORT ocupado? Prueba: LOCAL_LLM_PORT=9932 LOCAL_SD_PORT=7861 local-llm --start"
@@ -95,6 +110,9 @@ cleanup() {
     if docker volume inspect "$VOLUME" &>/dev/null && ask "¿Eliminar volumen '$VOLUME' y borrar modelos?"; then
         docker volume rm "$VOLUME" >/dev/null && echo "✅ Volumen eliminado"
     fi
+    if docker volume inspect "$PI_VOLUME" &>/dev/null && ask "¿Eliminar volumen '$PI_VOLUME' (sesiones de pi)?"; then
+        docker volume rm "$PI_VOLUME" >/dev/null && echo "✅ Volumen eliminado"
+    fi
     if docker image inspect "$IMAGE" &>/dev/null && ask "¿Eliminar imagen '$IMAGE' (~4 GB, recompilar tarda 10-20 min)?"; then
         docker rmi "$IMAGE" >/dev/null && echo "✅ Imagen eliminada"
     fi
@@ -107,8 +125,8 @@ case "${1:-}" in
     --status)  status ;;
     --logs)    logs "${2:-}" ;;
     --cleanup) cleanup ;;
-    pi)        running || start; docker exec -it "$NAME" pi ;;
-    shell)     running || start; docker exec -it "$NAME" bash ;;
+    pi)        check_mount; enter pi ;;
+    shell)     check_mount; enter bash ;;
     --help|-h) show_help ;;
     *)         show_help; exit 1 ;;
 esac

@@ -77,6 +77,8 @@ COPY --chown=oceanos:oceanos .devcontainer/pi-settings.json /home/oceanos/.pi/ag
 USER oceanos
 WORKDIR /home/oceanos
 RUN pi install npm:@oresk/pi-searxng@0.2.2
+# Punto de montaje del volumen llm-pi: creado aquí para que el volumen nazca con dueño oceanos.
+RUN mkdir -p /home/oceanos/.pi/agent/sessions
 
 # Procesos del contenedor (no dependen de sesiones exec de VS Code): SearXNG, router llama.cpp y sd-server.
 # ponytail: sin reinicio automático si alguno cae; relanzar el contenedor o a mano (ver README).

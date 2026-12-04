@@ -5,7 +5,12 @@
     "context": ".."
   },
   "runArgs": ["--gpus=all", "--name", "local-llm-dev"],
-  "mounts": ["source=llm-models,target=/models,type=volume"],
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/local-llm,type=bind",
+  "workspaceFolder": "/workspaces/local-llm",
+  "mounts": [
+    "source=llm-models,target=/models,type=volume",
+    "source=llm-pi,target=/home/oceanos/.pi/agent/sessions,type=volume"
+  ],
   "containerUser": "oceanos",
   "remoteUser": "oceanos",
   "containerEnv": {
