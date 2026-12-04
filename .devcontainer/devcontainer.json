@@ -19,5 +19,5 @@
   "overrideCommand": false,
   "init": true,
   "postCreateCommand": "download-models.sh",
-  "forwardPorts": [9931, 7860]
+  "forwardPorts": [9931]
 }
