@@ -41,7 +41,7 @@ VS Code (`devcontainer.json`) y `local-llm.sh` usan el **mismo** contenedor, `lo
 
 Primera vez: compilar llama.cpp ~10-20 min + instalar SearXNG ~1 min + descargar ~36 GB. API en `http://localhost:9931` (solo localhost); otro puerto: `LOCAL_LLM_PORT=9932 ./local-llm.sh --start`.
 
-El contenedor **no se para solo**, pero el modelo de texto sí libera la VRAM tras 5 min sin peticiones (`sleep-idle-seconds` en `models.ini`); la siguiente petición lo recarga (~4 s). Párelo con `--stop` cuando no lo use.
+El contenedor **no se para solo**, pero el modelo de texto sí libera la VRAM tras 5 min sin peticiones (`sleep-idle-seconds` en `models.ini`); la siguiente petición lo recarga (~3 s; ~13 s si WSL ya vació su caché de ficheros). Párelo con `--stop` cuando no lo use.
 
 **RAM en Windows:** WSL guarda en caché los ficheros leídos (los modelos: ~30 GB) y `vmmemWSL` no la devuelve a Windows enseguida. Con `autoMemoryReclaim=dropCache` en `%UserProfile%\.wslconfig` (sección `[experimental]`) la suelta en cuanto la CPU queda ociosa; aplicar con `wsl --shutdown`.
 
@@ -54,7 +54,7 @@ En la terminal integrada (`` Ctrl+` ``): `pi`.
 
 Modelo:
 
-- `qwen4-35b-a3b`: MoE 35B con 3B activos por token, contexto 128k (KV q8_0, solo 1.8 GB). Pesos 24.7 GB + engram 11.5 GB (tabla n-gram que llama.cpp lee de disco o de la caché de RAM bajo demanda; nunca va a la GPU). Todos los expertos viven en RAM y `moe-cache-mib` guarda en GPU una caché de 8.5 GB con los más usados: **~70 tok/s** (con `n-cpu-moe` clásico, 49-59). Su MTP no compensa aquí (aceptación ~50 % a temp 1.0; ese GB rinde más como caché). Si Windows ocupa más VRAM de lo normal y la velocidad cae, bajar `moe-cache-mib` en `models.ini`. `threads = 6` es obligatorio: con el defecto (16 hilos, incluidos los E-cores del i5) un MoE cae a ~17 tok/s.
+- `qwen4-35b-a3b`: MoE 35B con 3B activos por token, contexto 128k (KV q8_0, solo 1.8 GB). Pesos 24.7 GB + engram 11.5 GB (tabla n-gram que llama.cpp lee de disco o de la caché de RAM bajo demanda; nunca va a la GPU). Todos los expertos viven en RAM (fijados con `mlock` mientras el modelo está cargado) y `moe-cache-mib` guarda en GPU una caché de 7.5 GB con los más usados. Lotes de 2048 tokens (`ubatch-size`) para leer prompts largos rápido. Medido repitiendo una sesión real de pi: **~810 tok/s leyendo prompt y ~58 tok/s generando** (~62-64 con contexto vacío). El GB de VRAM de los lotes grandes sale de la caché: con caché 8.5 GB y lotes de 512 generaría ~63 pero leería prompts a ~430 tok/s; en la sesión medida (~24k tokens leídos, ~10k generados) la config actual es ~6 % más rápida en total, y lo sería menos en sesiones dominadas por respuestas largas. Las dos cosas a la vez (8.5 GB + lotes 2048) llevan llama.cpp a ~15 GB y Windows (0.6-1.9 GB según el momento) desbordaría la VRAM: es silencioso y hunde la velocidad a ~20 tok/s; si pasa, bajar `moe-cache-mib`. MTP, n-gramas, más hilos y KV f16 se probaron sin ganancia (detalle en `models.ini`). `threads = 6` es obligatorio: con el defecto (16 hilos, incluidos los E-cores del i5) un MoE cae a ~17 tok/s.
 
 `preserve_thinking` (conservar el razonamiento de turnos anteriores) viene activado por defecto en la plantilla de Qwen4 y se deja así (recomendación de Qwen para tareas agénticas largas). Con Qwen3.6 se midió que llenaba el contexto ~4× más rápido; si pasa lo mismo, desactivarlo con `chat-template-kwargs = {"preserve_thinking": false}` en su sección de `models.ini`.
 
