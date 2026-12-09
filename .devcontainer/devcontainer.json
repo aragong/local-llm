@@ -1,23 +1,9 @@
 {
-  "name": "local-llm (llama.cpp + pi)",
-  "build": {
-    "dockerfile": "Dockerfile",
-    "context": ".."
-  },
-  "runArgs": ["--gpus=all", "--name", "local-llm-dev"],
-  "workspaceMount": "source=${localWorkspaceFolder},target=/workspaces/local-llm,type=bind",
+  "name": "local-llm (Strata + pi)",
+  "dockerComposeFile": "compose.yml",
+  "service": "dev",
   "workspaceFolder": "/workspaces/local-llm",
-  "mounts": [
-    "source=llm-models,target=/models,type=volume",
-    "source=llm-pi,target=/home/oceanos/.pi/agent/sessions,type=volume"
-  ],
-  "containerUser": "oceanos",
+  "initializeCommand": "test -s .devcontainer/strata.key || (umask 077 && openssl rand -hex 24 > .devcontainer/strata.key)",
   "remoteUser": "oceanos",
-  "containerEnv": {
-    "HF_TOKEN": "${localEnv:HF_TOKEN}"
-  },
-  "overrideCommand": false,
-  "init": true,
-  "postCreateCommand": "download-models.sh",
-  "forwardPorts": [9931]
+  "overrideCommand": false
 }

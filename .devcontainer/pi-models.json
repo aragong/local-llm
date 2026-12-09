@@ -1,13 +1,13 @@
 {
   "$schema": "https://pi.dev/schemas/models.schema.json",
   "providers": {
-    "llama-cpp": {
-      "name": "llama.cpp (local)",
-      "baseUrl": "http://127.0.0.1:9931/v1",
+    "strata": {
+      "name": "Strata (local)",
+      "baseUrl": "http://strata:8080/v1",
       "api": "openai-completions",
-      "apiKey": "none",
+      "apiKey": "!cat /run/secrets/strata_key",
       "models": [
-        { "id": "qwen4-35b-a3b", "name": "Qwen4 35B-A3B UD-Q4_K_XL", "reasoning": true, "contextWindow": 131072, "maxTokens": 32768, "thinkingLevelMap": { "off": "off", "minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "xhigh" } }
+        { "id": "qwen4-35b-a3b-ud-q4_k_xl", "name": "Qwen4 35B-A3B UD-Q4_K_XL", "reasoning": true, "contextWindow": 131072, "maxTokens": 32768, "thinkingLevelMap": { "off": "off", "minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "xhigh" } }
       ]
     }
   }

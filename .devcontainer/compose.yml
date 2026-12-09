@@ -1,0 +1,57 @@
+# Dos contenedores en un proyecto Compose (lo usan igual VS Code y local-llm.sh):
+#   strata  motor Strata (imagen oficial, GPU): descarga, prepara y sirve Qwen4 en :8080 (API OpenAI/Anthropic)
+#   dev     pi + SearXNG (sin GPU): el repo montado en /workspaces/local-llm
+# La clave de la API (.devcontainer/strata.key, fuera de git) se genera en el host antes de arrancar.
+name: local-llm
+
+services:
+  strata:
+    image: ghcr.io/niko1221/strata:0.2.29-cuda13
+    container_name: local-llm-strata
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    ulimits:
+      memlock: -1                      # fija en RAM los expertos que no caben en la GPU
+    shm_size: 2g
+    stop_grace_period: 2m              # descargar el modelo tarda más que los 10 s por defecto
+    environment:
+      FAMILY: qwen4-35b-a3b
+      MODEL: UD-Q4_K_XL                # GGUF de unsloth/Qwen4-35B-A3B-GGUF (revisión fijada y SHA-256 comprobado por Strata)
+      CONTEXT: 128k
+      PARALLEL: "1"                    # un solo usuario: toda la VRAM para un hilo de conversación
+      VISION: "off"                    # pi solo usa texto; ahorra VRAM
+      STRATA_SET: idle-unload=300      # libera VRAM y RAM tras 5 min sin peticiones; la siguiente lo recarga
+      API_KEY_FILE: /run/secrets/strata_key
+    secrets: [strata_key]
+    ports:
+      - "127.0.0.1:${LOCAL_LLM_PORT:-9931}:8080"
+    volumes:
+      - strata-data:/data              # modelo, versión preparada, ajustes
+
+  dev:
+    build:
+      context: ..
+      dockerfile: .devcontainer/Dockerfile
+    image: local-llm-dev
+    container_name: local-llm-dev
+    init: true
+    secrets: [strata_key]              # pi la lee en cada petición (pi-models.json)
+    working_dir: /workspaces/local-llm
+    volumes:
+      - ..:/workspaces/local-llm
+      - llm-pi:/home/oceanos/.pi/agent/sessions
+
+secrets:
+  strata_key:
+    file: ./strata.key
+
+volumes:
+  strata-data:
+    name: strata-data
+  llm-pi:
+    name: llm-pi

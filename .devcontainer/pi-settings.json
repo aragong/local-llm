@@ -1,4 +1,4 @@
 {
-  "defaultProvider": "llama-cpp",
-  "defaultModel": "qwen4-35b-a3b"
+  "defaultProvider": "strata",
+  "defaultModel": "qwen4-35b-a3b-ud-q4_k_xl"
 }
