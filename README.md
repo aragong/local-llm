@@ -74,6 +74,15 @@ Modelo `qwen4-35b-a3b-ud-q4_k_xl`: MoE 35B con 3B activos por token, contexto 12
 
 **Imágenes:** el modelo las lee (`VISION=cpu`). El lector (`mmproj-BF16`, 0.9 GB) corre en la CPU, así que no quita VRAM a la caché de expertos ni baja la velocidad de texto; una imagen de 1024×768 son ~330 tokens y se lee en ~0.5 s. En pi basta con nombrar el fichero (`Mira captura.png y dime qué falla`): la herramienta `read` se la pasa al modelo. `VISION=gpu` lo pondría en la GPU a costa de caché de expertos (no medido).
 
+**Capacidades** (comprobado con Strata 0.2.29 y pi 1.8):
+
+| Capacidad | Qwen4 35B-A3B | Strata | pi | Aquí |
+|---|---|---|---|---|
+| Texto, herramientas | sí | sí | sí | ✅ |
+| Niveles de razonamiento | `off`/`low`/`high`/`xhigh` | sí | sí (`Shift+Tab`) | ✅ |
+| Imágenes | sí | sí (lector en CPU o GPU) | sí (`read` de un fichero de imagen) | ✅ |
+| Vídeo | sí (según su ficha, con vLLM o transformers) | no: descarta el `video_url` sin error | no (solo texto e imagen) | ❌ — alternativa: extraer fotogramas (`ffmpeg -vf fps=1`) y pasarlos como imágenes; sin movimiento ni audio |
+
 | Acción | Cómo |
 |---|---|
 | Buscar en internet | Pedirlo en el prompt: el modelo usa la herramienta `web_search` |
