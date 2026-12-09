@@ -1,2 +1,4 @@
 # clave de la API de Strata (la genera local-llm.sh o VS Code)
 .devcontainer/strata.key
+# contexto elegido con local-llm.sh --context
+.devcontainer/.env

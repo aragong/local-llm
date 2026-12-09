@@ -48,6 +48,7 @@ Probado sin ganancia: `TUNE=quick` (el ajuste automático de Strata deja los val
 ./local-llm.sh --restart
 ./local-llm.sh --stop      # elimina los contenedores; modelo y sesiones se conservan
 ./local-llm.sh --cleanup   # elimina contenedores y, si confirmas, volúmenes e imágenes
+./local-llm.sh --context 256k   # contexto máximo: 128k (por defecto) o 256k; recarga el modelo
 ```
 
 **Primera vez:** imagen de pi + SearXNG ~2 min, imagen de Strata ~4 GB, descarga del modelo ~37 GB y preparación (~24 GB de vista del modelo para el motor, unos minutos). Sigue el progreso con `--logs`. Después, cada arranque tarda ~30-60 s.
@@ -72,7 +73,18 @@ El repo se monta en `/workspaces/local-llm`: lo que se cree ahí queda en tu equ
 
 ## pi
 
-Modelo `qwen4-35b-a3b-ud-q4_k_xl`: MoE 35B con 3B activos por token, contexto 128k (KV int8), un solo hilo de conversación (`PARALLEL=1`) para que toda la VRAM vaya a la caché de expertos.
+Modelo `qwen4-35b-a3b-ud-q4_k_xl`: MoE 35B con 3B activos por token, KV int8, un solo hilo de conversación (`PARALLEL=1`) para que toda la VRAM vaya a la caché de expertos.
+
+**Contexto:** 128k por defecto; 256k con `./local-llm.sh --context 256k` (vuelta: `--context 128k`). La elección se guarda en `.devcontainer/.env` (fuera de git), que Compose lee también desde VS Code; Strata recibe `CONTEXT` y el contenedor de pi ajusta su `contextWindow` al arrancar. Medido:
+
+| | 128k | 256k |
+|---|---|---|
+| Caché de expertos en VRAM | 8.9 GB | 8.75 GB |
+| RAM de Strata con el modelo cargado | ~28 GB | ~29 GB (~30 con 200k de conversación) |
+| Generación libre | 173-222 tok/s | 171-214 tok/s |
+| Prompt de 206k tokens | — | leído en 30 s (6785 tok/s), genera a 180 tok/s y encuentra un dato escondido en el medio |
+
+El modelo admite hasta 1M, pero con más contexto el modelo pierde detalle, releer el prompt tarda más y la memoria de la conversación que no cabe en VRAM se reserva en RAM (1M: ~10 GB). Para pi, 128k sobra casi siempre (cuando se llena, pi resume la conversación); 256k para tareas largas en las que pi compacte a menudo y pierda el hilo. Con 256k y conversaciones muy largas el margen de VRAM baja a ~0.4 GB.
 
 **Imágenes:** el modelo las lee (`VISION=cpu`). El lector (`mmproj-BF16`, 0.9 GB) corre en la CPU, así que no quita VRAM a la caché de expertos ni baja la velocidad de texto; una imagen de 1024×768 son ~330 tokens y se lee en ~0.5 s. En pi basta con nombrar el fichero (`Mira captura.png y dime qué falla`): la herramienta `read` se la pasa al modelo. `VISION=gpu` lo pondría en la GPU a costa de caché de expertos (no medido).
 
@@ -147,7 +159,8 @@ docker exec -it local-llm-strata strata monitor  # velocidad, memoria y peticion
 | Qué | Dónde |
 |---|---|
 | Versión de Strata | `image:` del servicio `strata` en `.devcontainer/compose.yml` (etiqueta `<versión>-cuda13`, [releases](https://github.com/Niko1221/Strata/releases)) |
-| Modelo, contexto, hilos, visión, reposo, ajustes del motor | `environment:` del servicio `strata` (`MODEL`, `CONTEXT`, `PARALLEL`, `VISION`, `STRATA_SET`…; todas las variables en la [guía Docker de Strata](https://github.com/Niko1221/Strata/blob/main/docs/DOCKER.md#settings)) |
+| Contexto máximo | `./local-llm.sh --context 128k\|256k` → `.devcontainer/.env` (`LOCAL_LLM_CONTEXT`) |
+| Modelo, hilos, visión, reposo, ajustes del motor | `environment:` del servicio `strata` (`MODEL`, `PARALLEL`, `VISION`, `DRAFTING`, `STRATA_SET`…; todas las variables en la [guía Docker de Strata](https://github.com/Niko1221/Strata/blob/main/docs/DOCKER.md#settings)) |
 | Modelos de pi | `.devcontainer/pi-models.json` → `~/.pi/agent/models.json` |
 | Modelo inicial de pi | `.devcontainer/pi-settings.json` → `~/.pi/agent/settings.json` |
 | SearXNG (motores, puerto) | `.devcontainer/searxng-settings.yml`; versión: `ARG SEARXNG_REF` en el `Dockerfile` |
@@ -157,7 +170,7 @@ Aplicar cambios: `./local-llm.sh --start` (Compose recrea lo que cambió; la ima
 
 **Volúmenes:** `strata-data` (~58 GB: GGUF 36 GB + vista preparada 24 GB + capa MTP 0.9 GB + pack del motor 0.8 GB + lector de imágenes 0.9 GB) y `llm-pi` (sesiones de pi).
 
-**No probado aún:** `LOOP=on` (segunda pasada recurrente de Qwen4) y contexto de 256k.
+**No probado aún:** `LOOP=on` (segunda pasada recurrente de Qwen4).
 
 ## Recursos
 

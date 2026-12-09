@@ -13,6 +13,7 @@ ENGINE=local-llm-strata
 WORKDIR=/workspaces/local-llm
 PORT=${LOCAL_LLM_PORT:-9931}
 export LOCAL_LLM_PORT=$PORT
+ENV_FILE="$REPO/.devcontainer/.env"     # LOCAL_LLM_CONTEXT; Compose lo lee solo (también desde VS Code)
 
 running() { [[ "$(docker container inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == true ]]; }
 ask()     { read -r -p "$1 (y/n): " a; [[ "$a" =~ ^[Yy]$ ]]; }
@@ -41,6 +42,7 @@ Uso: local-llm <opción>
   --status   Estado de los contenedores y del modelo
   --logs     Seguir el log de Strata
   --cleanup  Eliminar contenedores y, si confirmas, volúmenes e imágenes
+  --context 128k|256k  Fijar el contexto máximo (por defecto 128k) y aplicarlo
   pi         Abrir pi (arranca todo si hace falta)
   shell      Abrir una terminal bash en el contenedor de pi (ídem)
 
@@ -67,11 +69,20 @@ status() {
     "${COMPOSE[@]}" ps --format 'table {{.Name}}\t{{.Status}}'
     if running "$ENGINE"; then
         local h; h=$(api /health)
+        local ctx; ctx=$(grep -o '"max_context": *[0-9]*' <<<"$h" | grep -o '[0-9]*$' || true)
+        [[ -n "$ctx" ]] && echo "📏 Contexto máximo: $ctx tokens"
         if [[ "$h" == *'"loaded": true'* ]]; then echo "🟢 Modelo cargado · API http://127.0.0.1:$PORT/v1"
         elif [[ -n "$h" ]]; then echo "💤 Modelo descargado de la GPU (sin uso); la próxima petición lo carga"
         else echo "⏳ Strata preparando o cargando el modelo (local-llm --logs)"; fi
         docker stats --no-stream --format '   {{.Name}}: CPU {{.CPUPerc}} · RAM {{.MemUsage}}' "$ENGINE" "$DEV" 2>/dev/null || true
     fi
+}
+
+context() {
+    [[ "${1:-}" =~ ^(128k|256k)$ ]] || { echo "❌ Uso: local-llm --context 128k|256k"; exit 1; }
+    echo "LOCAL_LLM_CONTEXT=$1" > "$ENV_FILE"
+    echo "📏 Contexto: $1 (Strata recarga el modelo)"
+    start
 }
 
 cleanup() {
@@ -97,6 +108,7 @@ case "${1:-}" in
     --status)  status ;;
     --logs)    docker logs -f --tail 50 "$ENGINE" ;;
     --cleanup) cleanup ;;
+    --context) context "${2:-}" ;;
     pi)        enter pi ;;
     shell)     enter bash ;;
     --help|-h) show_help ;;

@@ -26,6 +26,7 @@ RUN userdel -r ubuntu \
 
 COPY --chown=oceanos:oceanos .devcontainer/pi-models.json /home/oceanos/.pi/agent/models.json
 COPY --chown=oceanos:oceanos .devcontainer/pi-settings.json /home/oceanos/.pi/agent/settings.json
+COPY --chmod=755 .devcontainer/dev-start.sh /usr/local/bin/dev-start.sh
 
 USER oceanos
 WORKDIR /home/oceanos
@@ -33,6 +34,4 @@ RUN pi install npm:@oresk/pi-searxng@0.2.2
 # Punto de montaje del volumen llm-pi: creado aquí para que el volumen nazca con dueño oceanos.
 RUN mkdir -p /home/oceanos/.pi/agent/sessions
 
-# SearXNG en segundo plano; el contenedor sigue vivo aunque caiga (no depende de sesiones exec de VS Code).
-# ponytail: sin reinicio automático de SearXNG; relanzarlo a mano (ver README).
-CMD ["sh", "-c", "cd /opt/searxng/src && /opt/searxng/venv/bin/python -m searx.webapp > /tmp/searxng.log 2>&1 & exec sleep infinity"]
+CMD ["dev-start.sh"]
