@@ -7,7 +7,7 @@
       "api": "openai-completions",
       "apiKey": "!cat /run/secrets/strata_key",
       "models": [
-        { "id": "qwen4-35b-a3b-ud-q4_k_xl", "name": "Qwen4 35B-A3B UD-Q4_K_XL", "reasoning": true, "contextWindow": 131072, "maxTokens": 32768, "thinkingLevelMap": { "off": "off", "minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "xhigh" } }
+        { "id": "qwen4-35b-a3b-ud-q4_k_xl", "name": "Qwen4 35B-A3B UD-Q4_K_XL", "reasoning": true, "input": ["text", "image"], "contextWindow": 131072, "maxTokens": 32768, "thinkingLevelMap": { "off": "off", "minimal": "low", "low": "low", "medium": "high", "high": "high", "xhigh": "xhigh" } }
       ]
     }
   }

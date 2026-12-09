@@ -1,6 +1,6 @@
 # local-llm
 
-Agente de programación local: [pi](https://pi.dev) usando **Qwen4 35B-A3B** servido por [Strata](https://github.com/Niko1221/Strata), con búsqueda web local con [SearXNG](https://docs.searxng.org/). Un único modelo que usa toda la GPU, la RAM y la CPU; nada sale del equipo salvo las consultas de búsqueda.
+Agente de programación local: [pi](https://pi.dev) usando **Qwen4 35B-A3B** (texto e imágenes) servido por [Strata](https://github.com/Niko1221/Strata), con búsqueda web local con [SearXNG](https://docs.searxng.org/). Un único modelo que usa toda la GPU, la RAM y la CPU; nada sale del equipo salvo las consultas de búsqueda.
 
 ```
 local-llm-dev (pi + SearXNG, sin GPU) ──HTTP──▶ local-llm-strata (Strata, GPU) ── Qwen4 35B-A3B UD-Q4_K_XL
@@ -31,7 +31,7 @@ Por qué: Strata guarda en la GPU ~9.6 GB de expertos (los más usados), reparte
 
 - GPU NVIDIA RTX 20 o superior con driver **580 o más nuevo** (probado: RTX 5070 Ti 16 GB, driver 610).
 - Docker con soporte GPU: Docker Desktop + WSL2, o Docker Engine + [`nvidia-container-toolkit`](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-- RAM: con el modelo cargado Strata usa ~27 GB (expertos fijados en RAM + tabla engram). 48 GB para WSL bastan.
+- RAM: con el modelo cargado Strata usa ~28 GB (expertos fijados en RAM + tabla engram + lector de imágenes). 48 GB para WSL bastan.
 - Disco: ~63 GB (volumen `strata-data` ~58 GB + imágenes ~5 GB).
 - Opcional: VS Code + extensión Dev Containers.
 
@@ -71,6 +71,8 @@ El repo se monta en `/workspaces/local-llm`: lo que se cree ahí queda en tu equ
 ## pi
 
 Modelo `qwen4-35b-a3b-ud-q4_k_xl`: MoE 35B con 3B activos por token, contexto 128k (KV int8), un solo hilo de conversación (`PARALLEL=1`) para que toda la VRAM vaya a la caché de expertos.
+
+**Imágenes:** el modelo las lee (`VISION=cpu`). El lector (`mmproj-BF16`, 0.9 GB) corre en la CPU, así que no quita VRAM a la caché de expertos ni baja la velocidad de texto; una imagen de 1024×768 son ~330 tokens y se lee en ~0.5 s. En pi basta con nombrar el fichero (`Mira captura.png y dime qué falla`): la herramienta `read` se la pasa al modelo. `VISION=gpu` lo pondría en la GPU a costa de caché de expertos (no medido).
 
 | Acción | Cómo |
 |---|---|
@@ -134,7 +136,7 @@ docker exec -it local-llm-strata strata monitor  # velocidad, memoria y peticion
 | Qué | Dónde |
 |---|---|
 | Versión de Strata | `image:` del servicio `strata` en `.devcontainer/compose.yml` (etiqueta `<versión>-cuda13`, [releases](https://github.com/Niko1221/Strata/releases)) |
-| Modelo, contexto, hilos, reposo, ajustes del motor | `environment:` del servicio `strata` (`MODEL`, `CONTEXT`, `PARALLEL`, `STRATA_SET`…; todas las variables en la [guía Docker de Strata](https://github.com/Niko1221/Strata/blob/main/docs/DOCKER.md#settings)) |
+| Modelo, contexto, hilos, visión, reposo, ajustes del motor | `environment:` del servicio `strata` (`MODEL`, `CONTEXT`, `PARALLEL`, `VISION`, `STRATA_SET`…; todas las variables en la [guía Docker de Strata](https://github.com/Niko1221/Strata/blob/main/docs/DOCKER.md#settings)) |
 | Modelos de pi | `.devcontainer/pi-models.json` → `~/.pi/agent/models.json` |
 | Modelo inicial de pi | `.devcontainer/pi-settings.json` → `~/.pi/agent/settings.json` |
 | SearXNG (motores, puerto) | `.devcontainer/searxng-settings.yml`; versión: `ARG SEARXNG_REF` en el `Dockerfile` |
@@ -142,7 +144,7 @@ docker exec -it local-llm-strata strata monitor  # velocidad, memoria y peticion
 
 Aplicar cambios: `./local-llm.sh --start` (Compose recrea lo que cambió; la imagen de pi se reconstruye con caché) o **Rebuild Container** en VS Code. Strata guarda sus elecciones en el volumen: cambiar una variable y arrancar de nuevo basta.
 
-**Volúmenes:** `strata-data` (~58 GB: GGUF 36 GB + vista preparada 24 GB + pack del motor 0.8 GB + lector de imágenes 0.9 GB, sin usar) y `llm-pi` (sesiones de pi).
+**Volúmenes:** `strata-data` (~58 GB: GGUF 36 GB + vista preparada 24 GB + pack del motor 0.8 GB + lector de imágenes 0.9 GB) y `llm-pi` (sesiones de pi).
 
 **No probado aún:** drafting con la capa MTP del modelo (`DRAFTING=mtp`, descarga 2.6 GB y ocupa ~2 GB de VRAM que saldrían de la caché de expertos), `LOOP=on` (segunda pasada recurrente de Qwen4) y contexto de 256k.
 

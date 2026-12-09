@@ -24,7 +24,7 @@ services:
       MODEL: UD-Q4_K_XL                # GGUF de unsloth/Qwen4-35B-A3B-GGUF (revisión fijada y SHA-256 comprobado por Strata)
       CONTEXT: 128k
       PARALLEL: "1"                    # un solo usuario: toda la VRAM para un hilo de conversación
-      VISION: "off"                    # pi solo usa texto; ahorra VRAM
+      VISION: "cpu"                    # lector de imágenes en la CPU: no quita VRAM a la caché de expertos
       STRATA_SET: idle-unload=300      # libera VRAM y RAM tras 5 min sin peticiones; la siguiente lo recarga
       API_KEY_FILE: /run/secrets/strata_key
     secrets: [strata_key]
