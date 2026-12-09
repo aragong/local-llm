@@ -18,14 +18,16 @@ Strata descarga el modelo él mismo (revisión fijada del repo de Unsloth, compr
 
 Medido en RTX 5070 Ti 16 GB, i5-12600K, 64 GB DDR5-5200 (WSL limitado a 48 GB), mismo GGUF, mismo cliente (API OpenAI en streaming), sin razonamiento, temp 1.0. Comparado con la mejor configuración de llama.cpp b12977 que se encontró (caché de expertos 7.5 GB, lotes 2048, `mlock`):
 
-| Prueba | llama.cpp (leer prompt / generar, tok/s) | Strata 0.2.29 | Mejora |
+| Prueba | llama.cpp (leer prompt / generar, tok/s) | Strata 0.2.29 + MTP | Mejora |
 |---|---|---|---|
-| Prompt 1.3k | 1019 / 67 | 3186 / 154 | ×3.1 / ×2.3 |
-| Prompt 20k | 1455 / 66 | 7558 / 152 | ×5.2 / ×2.3 |
-| Prompt 60k | 1441 / 56 | 7299 / 149 | ×5.1 / ×2.7 |
-| Generación libre (cuento, código, explicación) | 59-72 | 133-150 | ×2.1 |
+| Prompt ~1.4k | 1019 / 67 | 3290 / 235 | ×3.2 / ×3.5 |
+| Prompt ~20k | 1455 / 66 | 7239 / 232 | ×5.0 / ×3.5 |
+| Prompt ~60k | 1441 / 56 | 7289 / 221 | ×5.1 / ×3.9 |
+| Generación libre (cuento, código, explicación) | 59-72 | 180-218 | ×3.0 |
 
-Por qué: Strata guarda en la GPU ~9.6 GB de expertos (los más usados), reparte la lectura del prompt entre CPU y GPU, tiene kernels propios para Blackwell (sm_120) y adivina tokens por adelantado (`--spec 2`). Las respuestas no son idénticas bit a bit a las de llama.cpp (GPU y CPU redondean distinto); según Strata, misma calidad.
+Por qué: Strata guarda en la GPU ~9 GB de expertos (los más usados), reparte la lectura del prompt entre CPU y GPU y tiene kernels propios para Blackwell (sm_120). Además usa la capa MTP del modelo (`DRAFTING=mtp`): propone ~3 tokens por paso y el modelo los verifica de una vez, así que la salida es la misma que sin ella (sin MTP: ~155 tok/s generando).
+
+Probado sin ganancia: `TUNE=quick` (el ajuste automático de Strata deja los valores por defecto) y fijar los hilos de expertos a núcleos concretos (`pool-cores`: la generación cae a la mitad bajo WSL). Las respuestas no son idénticas bit a bit a las de llama.cpp (GPU y CPU redondean distinto); según Strata, misma calidad.
 
 ## Requisitos
 
@@ -153,9 +155,9 @@ docker exec -it local-llm-strata strata monitor  # velocidad, memoria y peticion
 
 Aplicar cambios: `./local-llm.sh --start` (Compose recrea lo que cambió; la imagen de pi se reconstruye con caché) o **Rebuild Container** en VS Code. Strata guarda sus elecciones en el volumen: cambiar una variable y arrancar de nuevo basta.
 
-**Volúmenes:** `strata-data` (~58 GB: GGUF 36 GB + vista preparada 24 GB + pack del motor 0.8 GB + lector de imágenes 0.9 GB) y `llm-pi` (sesiones de pi).
+**Volúmenes:** `strata-data` (~58 GB: GGUF 36 GB + vista preparada 24 GB + capa MTP 0.9 GB + pack del motor 0.8 GB + lector de imágenes 0.9 GB) y `llm-pi` (sesiones de pi).
 
-**No probado aún:** drafting con la capa MTP del modelo (`DRAFTING=mtp`, descarga 2.6 GB y ocupa ~2 GB de VRAM que saldrían de la caché de expertos), `LOOP=on` (segunda pasada recurrente de Qwen4) y contexto de 256k.
+**No probado aún:** `LOOP=on` (segunda pasada recurrente de Qwen4) y contexto de 256k.
 
 ## Recursos
 

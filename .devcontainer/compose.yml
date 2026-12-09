@@ -25,6 +25,7 @@ services:
       CONTEXT: 128k
       PARALLEL: "1"                    # un solo usuario: toda la VRAM para un hilo de conversación
       VISION: "cpu"                    # lector de imágenes en la CPU: no quita VRAM a la caché de expertos
+      DRAFTING: mtp                    # la capa MTP del modelo propone ~3 tokens y el modelo los verifica: +40 % generando, misma salida
       STRATA_SET: idle-unload=300      # libera VRAM y RAM tras 5 min sin peticiones; la siguiente lo recarga
       API_KEY_FILE: /run/secrets/strata_key
     secrets: [strata_key]
