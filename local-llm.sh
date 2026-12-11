@@ -99,7 +99,23 @@ cleanup() {
     fi
 }
 
-enter() { running "$DEV" && running "$ENGINE" || start; docker exec -it -w "$WORKDIR" "$DEV" "$@"; }
+# pi falla con ECONNREFUSED si Strata aún descarga o carga el modelo: esperar a que la API responda.
+wait_ready() {
+    api /health | grep -q '"status"' && return
+    echo "⏳ Esperando a Strata (primera vez: descarga ~37 GB y carga). Ctrl+C para salir."
+    until api /health | grep -q '"status"'; do
+        running "$ENGINE" || { echo; echo "❌ Strata se ha detenido. Mira: local-llm --logs"; exit 1; }
+        printf '\r\033[K   %s' "$(docker logs --tail 1 "$ENGINE" 2>&1 | cut -c1-100)"
+        sleep 5
+    done
+    echo
+}
+
+enter() {
+    running "$DEV" && running "$ENGINE" || start
+    if [[ "$1" == pi ]]; then wait_ready; fi
+    docker exec -it -w "$WORKDIR" "$DEV" "$@"
+}
 
 case "${1:-}" in
     --start)   start ;;
