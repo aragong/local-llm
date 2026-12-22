@@ -1,9 +1,9 @@
 # local-llm
 
-Agente de programación local: [pi](https://pi.dev) usando **Qwen4 35B-A3B** (texto e imágenes) servido por [Strata](https://github.com/Niko1221/Strata), con búsqueda web local con [SearXNG](https://docs.searxng.org/). Un único modelo que usa toda la GPU, la RAM y la CPU; nada sale del equipo salvo las consultas de búsqueda.
+Agente de programación local: [pi](https://pi.dev) usando **Qwen4 35B-A3B** o **Muse-Glimmer 1.5 30B** (texto e imágenes) servidos por [Strata](https://github.com/Niko1221/Strata), con búsqueda web local con [SearXNG](https://docs.searxng.org/). Un solo modelo cargado a la vez, con toda la GPU para él; nada sale del equipo salvo las consultas de búsqueda.
 
 ```
-local-llm-dev (pi + SearXNG, sin GPU) ──HTTP──▶ local-llm-strata (Strata, GPU) ── Qwen4 35B-A3B UD-Q4_K_XL
+local-llm-dev (pi + SearXNG, sin GPU) ──HTTP──▶ local-llm-strata (Strata, GPU) ── Qwen4 o Muse-Glimmer
       │                                                │
   repo montado en /workspaces/local-llm         API en 127.0.0.1:9931 (OpenAI y Anthropic)
 ```
@@ -11,8 +11,9 @@ local-llm-dev (pi + SearXNG, sin GPU) ──HTTP──▶ local-llm-strata (Stra
 | Modelo | Fichero | Tamaño |
 |---|---|---|
 | Qwen4 35B-A3B UD-Q4_K_XL | `unsloth/Qwen4-35B-A3B-GGUF` / `UD-Q4_K_XL/Qwen4-35B-A3B-UD-Q4_K_XL-0000{1,2}-of-00002.gguf` | ~36.2 GB |
+| Muse-Glimmer 1.5 30B GSQ-RCO-IQ3_XXS | `ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF` / `Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf`, más el borrador DFlash-2 y el lector de imágenes | ~16.3 GB |
 
-Strata descarga el modelo él mismo (revisión fijada del repo de Unsloth, comprobado con SHA-256) y lo prepara para su motor la primera vez.
+Qwen4 es el modelo por defecto; se cambia con `./local-llm.sh --model glimmer` (vuelta: `--model qwen4`). Strata descarga cada modelo él mismo (revisión fijada, comprobado con SHA-256) y lo prepara para su motor la primera vez.
 
 ## Rendimiento
 
@@ -29,12 +30,27 @@ Por qué: Strata guarda en la GPU ~9 GB de expertos (los más usados), reparte l
 
 Probado sin ganancia: `TUNE=quick` (el ajuste automático de Strata deja los valores por defecto) y fijar los hilos de expertos a núcleos concretos (`pool-cores`: la generación cae a la mitad bajo WSL). Las respuestas no son idénticas bit a bit a las de llama.cpp (GPU y CPU redondean distinto); según Strata, misma calidad.
 
+### Muse-Glimmer 1.5 30B
+
+Medido en el mismo equipo con Strata 0.2.38, por la API, razonamiento `low`, una pasada por prueba (WSL con 31 GB de RAM). Es un modelo denso (no MoE): cabe entero en la GPU, pero genera más despacio que Qwen4.
+
+| Prueba | Leer prompt | Generar |
+|---|---|---|
+| Generación libre (cuento, código, explicación) | — | 75-109 tok/s |
+| Prompt de ~10.7k | ~5100 tok/s | ~137 tok/s |
+| Prompt de ~31k | ~4600 tok/s | ~107 tok/s |
+| Prompt de ~200k (`--context 256k`) | 96 s (~2100 tok/s) | ~76 tok/s, encuentra un dato escondido en el medio |
+
+IQ3_XXS es la variante que Strata recomienda para 16 GB. Probado sin ganancia: `draft-k` 4 y 8 (tokens que propone el borrador por paso); el valor por defecto, 15, iguala o supera a ambos en código y edición de ficheros.
+
+**Imágenes, lentas:** ~48 s una de 1024×768, ~27 s a 672 px de ancho, ~7 s a 224 px; mientras tanto no responde a nada más. El lector (`LOCAL_LLM_VISION=gpu`) no cabe entero en los 16 GB y una parte corre en la CPU. Con `cpu` una sola imagen no había terminado tras 4 minutos y cancelar la petición no la para. Por eso `compose.yml` fija también `GLIMMER_DISABLE_IQ_REPACK=1`: quita una copia de 1.3 GB que apenas daba velocidad (≤4 %) y deja ese hueco al lector. Para trabajar con muchas imágenes, mejor Qwen4 (3.5 s la misma imagen, respuesta incluida). El aviso `Pictures could not be switched on` del log de Strata es falso: las imágenes funcionan.
+
 ## Requisitos
 
 - GPU NVIDIA RTX 20 o superior con driver **580 o más nuevo** (probado: RTX 5070 Ti 16 GB, driver 610).
 - Docker con soporte GPU: Docker Desktop + WSL2, o Docker Engine + [`nvidia-container-toolkit`](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html).
-- RAM: con el modelo cargado Strata usa ~28 GB (expertos fijados en RAM + tabla engram + lector de imágenes). 48 GB para WSL bastan.
-- Disco: ~63 GB (volumen `strata-data` ~58 GB + imágenes ~5 GB).
+- RAM: con el modelo cargado Strata usa ~28 GB (expertos fijados en RAM + tabla engram + lector de imágenes). 48 GB para WSL bastan. Con 31 GB también carga a 128k, pero usa ~1 GB de swap; Muse-Glimmer usa mucha menos RAM (~4 GB).
+- Disco: ~68 GB con Qwen4 (volumen `strata-data` ~58 GB + imágenes ~10 GB); Muse-Glimmer añade ~16 GB.
 - Opcional: VS Code + extensión Dev Containers.
 
 ## Uso desde terminal (host)
@@ -49,9 +65,10 @@ Probado sin ganancia: `TUNE=quick` (el ajuste automático de Strata deja los val
 ./local-llm.sh --stop      # elimina los contenedores; modelo y sesiones se conservan
 ./local-llm.sh --cleanup   # elimina contenedores y, si confirmas, volúmenes e imágenes
 ./local-llm.sh --context 256k   # contexto máximo: 128k (por defecto) o 256k; recarga el modelo
+./local-llm.sh --model glimmer  # modelo: qwen4 (por defecto) o glimmer; lo descarga la primera vez
 ```
 
-**Primera vez:** imagen de pi + SearXNG ~2 min, imagen de Strata ~4 GB, descarga del modelo ~37 GB y preparación (~24 GB de vista del modelo para el motor, unos minutos). Sigue el progreso con `--logs`. Después, cada arranque tarda ~30-60 s.
+**Primera vez:** imagen de pi + SearXNG ~2 min, imagen de Strata (~4 GB de descarga), descarga del modelo ~37 GB y preparación (~24 GB de vista del modelo para el motor, unos minutos). Sigue el progreso con `--logs`. Después, cada arranque tarda ~30-60 s.
 
 API en `http://127.0.0.1:9931/v1` (solo localhost); otro puerto: `LOCAL_LLM_PORT=9932 ./local-llm.sh --start`. La API exige clave: está en `.devcontainer/strata.key` (se genera sola, fuera de git).
 
@@ -72,6 +89,8 @@ El repo se monta en `/workspaces/local-llm`: lo que se cree ahí queda en tu equ
 - **RAM en Windows:** WSL guarda en caché los ficheros leídos y `vmmemWSL` no la devuelve enseguida. Con `autoMemoryReclaim=dropCache` en `%UserProfile%\.wslconfig` (sección `[experimental]`) la suelta cuando la CPU queda ociosa; aplicar con `wsl --shutdown`. Si se vació, la recarga tarda algo más (relee de disco).
 
 ## pi
+
+pi solo ve el modelo elegido con `--model` (`dev-start.sh` lo ajusta al arrancar). Lo que sigue describe Qwen4; lo propio de Muse-Glimmer está en la tabla de razonamiento y en [Rendimiento](#muse-glimmer-15-30b).
 
 Modelo `qwen4-35b-a3b-ud-q4_k_xl`: MoE 35B con 3B activos por token, KV int8, un solo hilo de conversación (`PARALLEL=1`) para que toda la VRAM vaya a la caché de expertos.
 
@@ -100,7 +119,7 @@ El modelo admite hasta 1M, pero con más contexto el modelo pierde detalle, rele
 | Acción | Cómo |
 |---|---|
 | Buscar en internet | Pedirlo en el prompt: el modelo usa la herramienta `web_search` |
-| Nivel de razonamiento | `Shift+Tab`. Niveles de Qwen4: `off` (no razona), `low`, `high`, `xhigh` (`minimal` = `low`, `medium` = `high`, `max` = `xhigh`). Qwen4 razona poco incluso en `xhigh` |
+| Nivel de razonamiento | `Shift+Tab`. Niveles de Qwen4: `off` (no razona), `low`, `high`, `xhigh` (`minimal` = `low`, `medium` = `high`, `max` = `xhigh`). Qwen4 razona poco incluso en `xhigh`. Niveles de Muse-Glimmer: `low`, `medium`, `high`, `xhigh`; no puede dejar de razonar, así que pi no ofrece `off` |
 | Salir | `Ctrl+C` dos veces |
 
 `preserve_thinking` (conservar el razonamiento de turnos anteriores) viene activado en la plantilla de Qwen4 y se deja así (recomendación de Qwen para tareas agénticas largas); gasta contexto más rápido.
@@ -133,7 +152,7 @@ cd /opt/searxng/src && nohup /opt/searxng/venv/bin/python -m searx.webapp > /tmp
 
 ## Usar la API desde otras apps
 
-Desde el host: base URL `http://127.0.0.1:9931/v1` (compatible OpenAI) o `http://127.0.0.1:9931` (compatible Anthropic, p. ej. Claude Code), clave = contenido de `.devcontainer/strata.key`, modelo `qwen4-35b-a3b-ud-q4_k_xl`.
+Desde el host: base URL `http://127.0.0.1:9931/v1` (compatible OpenAI) o `http://127.0.0.1:9931` (compatible Anthropic, p. ej. Claude Code), clave = contenido de `.devcontainer/strata.key`, modelo `qwen4-35b-a3b-ud-q4_k_xl` o `glimmer-gsq-rco-iq3_xxs` (el que esté cargado).
 
 ```bash
 curl http://127.0.0.1:9931/v1/chat/completions -H "Authorization: Bearer $(cat .devcontainer/strata.key)" \
@@ -160,18 +179,19 @@ docker exec -it local-llm-strata strata monitor  # velocidad, memoria y peticion
 |---|---|
 | Versión de Strata | `image:` del servicio `strata` en `.devcontainer/compose.yml` (etiqueta `<versión>-cuda13`, [releases](https://github.com/Niko1221/Strata/releases)) |
 | Contexto máximo | `./local-llm.sh --context 128k\|256k` → `.devcontainer/.env` (`LOCAL_LLM_CONTEXT`) |
-| Modelo, hilos, visión, reposo, ajustes del motor | `environment:` del servicio `strata` (`MODEL`, `PARALLEL`, `VISION`, `DRAFTING`, `STRATA_SET`…; todas las variables en la [guía Docker de Strata](https://github.com/Niko1221/Strata/blob/main/docs/DOCKER.md#settings)) |
+| Modelo | `./local-llm.sh --model qwen4\|glimmer` → `.devcontainer/.env` (`LOCAL_LLM_FAMILY`, `LOCAL_LLM_BUILD`, `LOCAL_LLM_VISION`) |
+| Hilos, borrador, reposo, ajustes del motor | `environment:` del servicio `strata` (`PARALLEL`, `DRAFTING`, `STRATA_SET`…; todas las variables en la [guía Docker de Strata](https://github.com/Niko1221/Strata/blob/main/docs/DOCKER.md#settings)) |
 | Modelos de pi | `.devcontainer/pi-models.json` → `~/.pi/agent/models.json` |
-| Modelo inicial de pi | `.devcontainer/pi-settings.json` → `~/.pi/agent/settings.json` |
+| Ajustes iniciales de pi (el modelo lo pone `dev-start.sh`) | `.devcontainer/pi-settings.json` → `~/.pi/agent/settings.json` |
 | SearXNG (motores, puerto) | `.devcontainer/searxng-settings.yml`; versión: `ARG SEARXNG_REF` en el `Dockerfile` |
 | Extensiones de pi | `RUN pi install …` en el `Dockerfile` |
 
-Aplicar cambios: `./local-llm.sh --start` (Compose recrea lo que cambió; la imagen de pi se reconstruye con caché) o **Rebuild Container** en VS Code. Strata guarda sus elecciones en el volumen: cambiar una variable y arrancar de nuevo basta.
+Aplicar cambios: `./local-llm.sh --start` (Compose recrea lo que cambió; la imagen de pi se reconstruye con caché) o **Rebuild Container** en VS Code. Strata guarda sus elecciones en el volumen: cambiar una variable y arrancar de nuevo basta. Excepción: **quitar** un ajuste de `STRATA_SET` no lo borra, sigue guardado. Para borrarlo, elimina el preset del modelo (se regenera desde `compose.yml`) y reinicia: `docker exec local-llm-strata rm /data/config/strata/launch-presets/glimmer.json` y `./local-llm.sh --restart`.
 
-**Volúmenes:** `strata-data` (~58 GB: GGUF 36 GB + vista preparada 24 GB + capa MTP 0.9 GB + pack del motor 0.8 GB + lector de imágenes 0.9 GB) y `llm-pi` (sesiones de pi).
+**Volúmenes:** `strata-data` (Muse-Glimmer ~16 GB; Qwen4 ~58 GB: GGUF 36 GB + vista preparada 24 GB + capa MTP 0.9 GB + pack del motor 0.8 GB + lector de imágenes 0.9 GB) y `llm-pi` (sesiones de pi).
 
 **No probado aún:** `LOOP=on` (segunda pasada recurrente de Qwen4).
 
 ## Recursos
 
-- [Strata](https://github.com/Niko1221/Strata) ([Qwen4 en Strata](https://github.com/Niko1221/Strata/blob/main/docs/QWEN4_35B.md)) · [pi](https://pi.dev) · [Qwen4 35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [GGUF de Unsloth](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) · [SearXNG](https://docs.searxng.org/) · [@oresk/pi-searxng](https://www.npmjs.com/package/@oresk/pi-searxng)
+- [Strata](https://github.com/Niko1221/Strata) ([Qwen4 en Strata](https://github.com/Niko1221/Strata/blob/main/docs/QWEN4_35B.md)) · [pi](https://pi.dev) · [Qwen4 35B-A3B](https://huggingface.co/Qwen/Qwen4-35B-A3B) · [GGUF de Unsloth](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF) · [Muse-Glimmer GSQ-RCO](https://huggingface.co/ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF) · [SearXNG](https://docs.searxng.org/) · [@oresk/pi-searxng](https://www.npmjs.com/package/@oresk/pi-searxng)

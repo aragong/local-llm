@@ -13,7 +13,7 @@ ENGINE=local-llm-strata
 WORKDIR=/workspaces/local-llm
 PORT=${LOCAL_LLM_PORT:-9931}
 export LOCAL_LLM_PORT=$PORT
-ENV_FILE="$REPO/.devcontainer/.env"     # LOCAL_LLM_CONTEXT; Compose lo lee solo (también desde VS Code)
+ENV_FILE="$REPO/.devcontainer/.env"     # modelo y contexto elegidos; Compose lo lee solo (también desde VS Code)
 
 running() { [[ "$(docker container inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == true ]]; }
 ask()     { read -r -p "$1 (y/n): " a; [[ "$a" =~ ^[Yy]$ ]]; }
@@ -43,6 +43,7 @@ Uso: local-llm <opción>
   --logs     Seguir el log de Strata
   --cleanup  Eliminar contenedores y, si confirmas, volúmenes e imágenes
   --context 128k|256k  Fijar el contexto máximo (por defecto 128k) y aplicarlo
+  --model qwen4|glimmer  Elegir el modelo (por defecto qwen4) y cargarlo
   pi         Abrir pi (arranca todo si hace falta)
   shell      Abrir una terminal bash en el contenedor de pi (ídem)
 
@@ -57,7 +58,7 @@ start() {
     "${COMPOSE[@]}" up -d --build || {
         echo "❌ No se pudo arrancar. ¿Puerto $PORT ocupado? Prueba: LOCAL_LLM_PORT=9932 local-llm --start"; exit 1; }
     echo "✅ Arrancado. pi: local-llm pi · API: http://127.0.0.1:$PORT/v1 (clave en .devcontainer/strata.key)"
-    api /health | grep -q '"status"' || echo "⏳ Strata está preparando el modelo (primera vez: descarga ~37 GB). Progreso: local-llm --logs"
+    api /health | grep -q '"status"' || echo "⏳ Strata está preparando el modelo (primera vez con un modelo: lo descarga, Qwen4 ~37 GB, Glimmer ~16 GB). Progreso: local-llm --logs"
 }
 
 stop() {
@@ -78,22 +79,38 @@ status() {
     fi
 }
 
+# Guarda CLAVE=valor en .env sin tocar las demás claves.
+save_env() {
+    local rest; rest=$(grep -v "^$1=" "$ENV_FILE" 2>/dev/null || true)
+    printf '%s\n' ${rest:+"$rest"} "$1=$2" > "$ENV_FILE"
+}
+
+model() {
+    case "${1:-}" in
+        qwen4)   save_env LOCAL_LLM_FAMILY qwen4-35b-a3b; save_env LOCAL_LLM_BUILD UD-Q4_K_XL; save_env LOCAL_LLM_VISION cpu ;;
+        glimmer) save_env LOCAL_LLM_FAMILY glimmer;       save_env LOCAL_LLM_BUILD GSQ-RCO-IQ3_XXS; save_env LOCAL_LLM_VISION gpu ;;
+        *) echo "❌ Uso: local-llm --model qwen4|glimmer"; exit 1 ;;
+    esac
+    echo "🧠 Modelo: $1 (Strata lo carga; la primera vez lo descarga)"
+    start
+}
+
 context() {
     [[ "${1:-}" =~ ^(128k|256k)$ ]] || { echo "❌ Uso: local-llm --context 128k|256k"; exit 1; }
-    echo "LOCAL_LLM_CONTEXT=$1" > "$ENV_FILE"
+    save_env LOCAL_LLM_CONTEXT "$1"
     echo "📏 Contexto: $1 (Strata recarga el modelo)"
     start
 }
 
 cleanup() {
     stop
-    if docker volume inspect strata-data &>/dev/null && ask "¿Eliminar volumen 'strata-data' (modelo, ~58 GB; se vuelve a descargar)?"; then
+    if docker volume inspect strata-data &>/dev/null && ask "¿Eliminar volumen 'strata-data' (modelos, hasta ~75 GB; se vuelven a descargar)?"; then
         docker volume rm strata-data >/dev/null && echo "✅ Volumen eliminado"
     fi
     if docker volume inspect llm-pi &>/dev/null && ask "¿Eliminar volumen 'llm-pi' (sesiones de pi)?"; then
         docker volume rm llm-pi >/dev/null && echo "✅ Volumen eliminado"
     fi
-    if ask "¿Eliminar imágenes (pi ~1 GB, Strata ~4 GB)?"; then
+    if ask "¿Eliminar imágenes (pi ~1 GB, Strata ~9 GB)?"; then
         docker rmi $("${COMPOSE[@]}" config --images) 2>/dev/null || true
         echo "✅ Imágenes eliminadas"
     fi
@@ -102,7 +119,7 @@ cleanup() {
 # pi falla con ECONNREFUSED si Strata aún descarga o carga el modelo: esperar a que la API responda.
 wait_ready() {
     api /health | grep -q '"status"' && return
-    echo "⏳ Esperando a Strata (primera vez: descarga ~37 GB y carga). Ctrl+C para salir."
+    echo "⏳ Esperando a Strata (primera vez con un modelo: lo descarga y prepara). Ctrl+C para salir."
     until api /health | grep -q '"status"'; do
         running "$ENGINE" || { echo; echo "❌ Strata se ha detenido. Mira: local-llm --logs"; exit 1; }
         printf '\r\033[K   %s' "$(docker logs --tail 1 "$ENGINE" 2>&1 | cut -c1-100)"
@@ -125,6 +142,7 @@ case "${1:-}" in
     --logs)    docker logs -f --tail 50 "$ENGINE" ;;
     --cleanup) cleanup ;;
     --context) context "${2:-}" ;;
+    --model)   model "${2:-}" ;;
     pi)        enter pi ;;
     shell)     enter bash ;;
     --help|-h) show_help ;;
